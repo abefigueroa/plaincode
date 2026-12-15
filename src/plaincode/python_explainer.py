@@ -5,6 +5,7 @@ import ast
 from plaincode.python_to_english import (
     translate_expression,
     translate_statement,
+    indent_translation,
 )
 
 
@@ -167,7 +168,7 @@ def explain_function(
             ]
 
         for line in explanation:
-            lines.append(f"    {line}")
+            lines.append(indent_translation(line))
 
     return lines
 

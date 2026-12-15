@@ -2,6 +2,12 @@
 
 import ast
 
+def translate_arguments(call: ast.Call) -> list[str]:
+    """Translate Python positional and keyword arguments into English strings."""
+    # TODO: Move argument translation logic from translate_expression()
+    # here and reuse it in translate_function_call().
+    pass
+
 
 def translate_expression(expression: ast.expr) -> str:
     """Translate a Python expression into plain English."""
@@ -117,6 +123,32 @@ def translate_expression(expression: ast.expr) -> str:
                     iterable = translate_expression(expression.args[0])
                     return f"a set of unique items from {iterable}"
 
+            function_name = expression.func.id
+            arguments: list[str] = []
+
+            for argument in expression.args:
+                if isinstance(argument, ast.Starred):
+                    translated_argument = translate_expression(argument.value)
+                    arguments.append(f"positional arguments from {translated_argument}")
+                else:
+                    translated_argument = translate_expression(argument)
+                    arguments.append(translated_argument)
+
+            for keyword in expression.keywords:
+                translated_value = translate_expression(keyword.value)
+                if keyword.arg is None:
+                    arguments.append(f"keyword arguments from {translated_value}")
+                else:
+                    arguments.append(f"{keyword.arg} set to {translated_value}")
+
+            if not arguments:
+                return f"The result of calling {function_name}"
+            elif len(arguments) == 1:
+                return f"The result of calling {function_name} with {arguments[0]}"
+            elif len(arguments) > 1:
+                leading_arguments = ", ".join(arguments[:-1])
+                return f"The result of calling {function_name} with {leading_arguments} and {arguments[-1]}"
+
         if isinstance(expression.func, ast.Attribute):
             if expression.func.attr == "split":
                 collection = translate_expression(expression.func.value)
@@ -228,9 +260,16 @@ def translate_import_from(statement: ast.ImportFrom) -> str:
 
 def translate_assignment(statement: ast.Assign) -> str:
     """Translate a Python assignment into plain English."""
-    target = ast.unparse(statement.targets[0])
+    if isinstance(statement.targets[0], ast.Tuple):
+        target_names: list[str] = []
+        for element in statement.targets[0].elts:
+            target_names.append(ast.unparse(element))
+        target = " and ".join(target_names)
+    else:
+        target = ast.unparse(statement.targets[0])
+
     value = translate_expression(statement.value)
-    return f"Set {target} equal to {value}."
+    return f"{value} is stored in {target}."
 
 
 def translate_print_call(call: ast.Call) -> str:
@@ -266,6 +305,27 @@ def translate_function_definition(statement: ast.FunctionDef) -> str:
     for nested_statement in statement.body:
         nested_translation = translate_statement(nested_statement)
         translations.append(indent_translation(nested_translation))
+
+    return "\n".join(translations)
+
+def translate_try_statement(statement: ast.Try) -> str:
+    """Translate a Python try/except statement into plain English."""
+    translations: list[str] = ["Try:"]
+
+    for nested_statement in statement.body:
+        nested_translation = translate_statement(nested_statement)
+        translations.append(indent_translation(nested_translation))
+
+    for handler in statement.handlers:
+        if handler.type is not None:
+            exception_type = ast.unparse(handler.type)
+            translations.append(f"If {exception_type} occurs:")
+        else:
+            translations.append("If any exception occurs:")
+
+        for nested_statement in handler.body:
+            nested_translation = translate_statement(nested_statement)
+            translations.append(indent_translation(nested_translation))
 
     return "\n".join(translations)
 
@@ -351,6 +411,9 @@ def translate_statement(statement: ast.stmt) -> str:
     if isinstance(statement, ast.If):
         return translate_if_statement(statement)
 
+    if isinstance(statement, ast.Try):
+        return translate_try_statement(statement)
+
     if isinstance(statement, ast.For):
         return translate_for_statement(statement)
 
@@ -415,6 +478,11 @@ def translate_condition(condition: ast.expr) -> str:
     if isinstance(condition, ast.Call):
         return translate_expression(condition)
 
+    if isinstance(condition, ast.UnaryOp):
+        if isinstance(condition.op, ast.Not):
+            operand = translate_condition(condition.operand)
+            return f"not {operand}"
+
     if isinstance(condition, ast.BoolOp):
         if isinstance(condition.op, ast.And):
             operator = " and "
@@ -437,7 +505,7 @@ def translate_if_statement(statement: ast.If) -> str:
     """Translate a Python if statement into plain English."""
     if not isinstance(
         statement.test,
-        (ast.Compare, ast.BoolOp, ast.Call),
+        (ast.Compare, ast.BoolOp, ast.Call, ast.UnaryOp),
     ):
         return "Unsupported if condition"
 
