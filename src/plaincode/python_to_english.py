@@ -4,10 +4,22 @@ import ast
 
 def translate_arguments(call: ast.Call) -> list[str]:
     """Translate Python positional and keyword arguments into English strings."""
-    # TODO: Move argument translation logic from translate_expression()
-    # here and reuse it in translate_function_call().
-    pass
+    arguments: list[str] = []
+    for argument in call.args:
+        if isinstance(argument, ast.Starred):
+            translated_argument = translate_expression(argument.value)
+            arguments.append(f"positional arguments from {translated_argument}")
+        else:
+            translated_argument = translate_expression(argument)
+            arguments.append(translated_argument)
 
+    for keyword in call.keywords:
+        translated_value = translate_expression(keyword.value)
+        if keyword.arg is None:
+            arguments.append(f"keyword arguments from {translated_value}")
+        else:
+            arguments.append(f"{keyword.arg} set to {translated_value}")
+    return arguments
 
 def translate_expression(expression: ast.expr) -> str:
     """Translate a Python expression into plain English."""
@@ -124,30 +136,15 @@ def translate_expression(expression: ast.expr) -> str:
                     return f"a set of unique items from {iterable}"
 
             function_name = expression.func.id
-            arguments: list[str] = []
-
-            for argument in expression.args:
-                if isinstance(argument, ast.Starred):
-                    translated_argument = translate_expression(argument.value)
-                    arguments.append(f"positional arguments from {translated_argument}")
-                else:
-                    translated_argument = translate_expression(argument)
-                    arguments.append(translated_argument)
-
-            for keyword in expression.keywords:
-                translated_value = translate_expression(keyword.value)
-                if keyword.arg is None:
-                    arguments.append(f"keyword arguments from {translated_value}")
-                else:
-                    arguments.append(f"{keyword.arg} set to {translated_value}")
+            arguments = translate_arguments(expression)
 
             if not arguments:
-                return f"The result of calling {function_name}"
+                return f"the result of calling {function_name}"
             elif len(arguments) == 1:
-                return f"The result of calling {function_name} with {arguments[0]}"
+                return f"the result of calling {function_name} with {arguments[0]}"
             elif len(arguments) > 1:
                 leading_arguments = ", ".join(arguments[:-1])
-                return f"The result of calling {function_name} with {leading_arguments} and {arguments[-1]}"
+                return f"the result of calling {function_name} with {leading_arguments} and {arguments[-1]}"
 
         if isinstance(expression.func, ast.Attribute):
             if expression.func.attr == "split":
@@ -174,6 +171,30 @@ def translate_expression(expression: ast.expr) -> str:
                 if not expression.args and not expression.keywords:
                     value = translate_expression(expression.func.value)
                     return f"{value} is nonempty and contains only digits"
+
+            if isinstance(expression.func.value, ast.Call):
+                inner_call = translate_expression(expression.func.value)
+                method_name = expression.func.attr
+                arguments = translate_arguments(expression)
+
+                if not arguments:
+                    return f"{inner_call}, then calling {method_name} on that result without arguments"
+                elif len(arguments) == 1:
+                    return f"{inner_call}, then calling {method_name} on that result with {arguments[0]} as its argument"
+                else:
+                    leading_arguments = ", ".join(arguments[:-1])
+                    return f"{inner_call}, then calling {method_name} on that result with {leading_arguments} and {arguments[-1]} as its arguments"
+
+            function_name = ast.unparse(expression.func)
+            arguments = translate_arguments(expression)
+
+            if not arguments:
+                return f"the result of calling {function_name}"
+            elif len(arguments) == 1:
+                return f"the result of calling {function_name} with {arguments[0]}"
+            else:
+                leading_arguments = ", ".join(arguments[:-1])
+                return f"the result of calling {function_name} with {leading_arguments} and {arguments[-1]}"
 
     if isinstance(expression, ast.Attribute):
         if (
@@ -219,11 +240,7 @@ def translate_function_call(call: ast.Call) -> str:
 
     function_name = ast.unparse(call.func)
 
-    arguments: list[str] = []
-
-    for argument in call.args:
-        translated_argument = translate_expression(argument)
-        arguments.append(translated_argument)
+    arguments = translate_arguments(call)
 
     if not arguments:
         translation = f"Call {function_name}."
@@ -265,11 +282,13 @@ def translate_assignment(statement: ast.Assign) -> str:
         for element in statement.targets[0].elts:
             target_names.append(ast.unparse(element))
         target = " and ".join(target_names)
+        verb = "store"
     else:
         target = ast.unparse(statement.targets[0])
+        verb = "stores"
 
     value = translate_expression(statement.value)
-    return f"{value} is stored in {target}."
+    return f"{target} {verb} {value}."
 
 
 def translate_print_call(call: ast.Call) -> str:
@@ -329,6 +348,26 @@ def translate_try_statement(statement: ast.Try) -> str:
 
     return "\n".join(translations)
 
+def translate_with_statement(statement: ast.With) -> str:
+    """Translate a Python with statement in plain English"""
+    contexts: list[str] = []
+
+    for item in statement.items:
+        context = translate_expression(item.context_expr)
+        if item.optional_vars is not None:
+            alias = ast.unparse(item.optional_vars)
+            contexts.append(f"{context} as {alias}")
+        else:
+            contexts.append(context)
+
+    combined_contexts = " and ".join(contexts)
+    translations: list[str] = [f"With {combined_contexts}:"]
+
+    for nested_statement in statement.body:
+        nested_translation = translate_statement(nested_statement)
+        translations.append(indent_translation(nested_translation))
+
+    return "\n".join(translations)
 
 def translate_for_statement(statement: ast.For) -> str:
     """Translate a Python for loop into plain English."""
@@ -413,6 +452,9 @@ def translate_statement(statement: ast.stmt) -> str:
 
     if isinstance(statement, ast.Try):
         return translate_try_statement(statement)
+
+    if isinstance(statement, ast.With):
+        return translate_with_statement(statement)
 
     if isinstance(statement, ast.For):
         return translate_for_statement(statement)
