@@ -254,6 +254,21 @@ def translate_function_call(call: ast.Call) -> str:
 
     return translation
 
+def translate_import(statement: ast.Import) -> str:
+    """Translate Python imports into plain English."""
+    names = []
+    for alias in statement.names:
+        if alias.asname is not None:
+            names.append(f"{alias.name} as {alias.asname}")
+        else:
+            names.append(alias.name)
+
+    if len(names) == 1:
+        return f"Import {names[0]}."
+
+    leading_names = ", ".join(names[:-1])
+    return f"Import {leading_names} and {names[-1]}."
+    
 
 def translate_import_from(statement: ast.ImportFrom) -> str:
     """Translate a Python from-import statement into plain English."""
@@ -435,48 +450,36 @@ def translate_annotated_assignment(statement: ast.AnnAssign) -> str:
 
 def translate_statement(statement: ast.stmt) -> str:
     """Translate one Python statement into plain English."""
+    if isinstance(statement, ast.Import):
+        return translate_import(statement)
     if isinstance(statement, ast.ImportFrom):
         return translate_import_from(statement)
-    
     if isinstance(statement, ast.Assign):
         return translate_assignment(statement)
-
     if isinstance(statement, ast.AnnAssign):
         return translate_annotated_assignment(statement)
-
     if isinstance(statement, ast.FunctionDef):
         return translate_function_definition(statement)
-
     if isinstance(statement, ast.If):
         return translate_if_statement(statement)
-
     if isinstance(statement, ast.Try):
         return translate_try_statement(statement)
-
     if isinstance(statement, ast.With):
         return translate_with_statement(statement)
-
     if isinstance(statement, ast.For):
         return translate_for_statement(statement)
-
     if isinstance(statement, ast.While):
         return translate_while_statement(statement)
-
     if isinstance(statement, ast.AugAssign):
         return translate_augmented_assignment(statement)
-
     if isinstance(statement, ast.Return):
         return translate_return_statement(statement)
-
     if isinstance(statement, ast.Expr):
         call = statement.value
-
         if isinstance(call, ast.Call):
             function = call.func
-
             if isinstance(function, ast.Name) and function.id == "print":
                 return translate_print_call(call)
-
             return translate_function_call(call)
 
     return "Unsupported statement."
